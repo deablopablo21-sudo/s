@@ -1,0 +1,89 @@
+local CollectionService = game:GetService("CollectionService")
+local PathfindingService = game:GetService("PathfindingService")
+local player = game.Players.LocalPlayer
+local nearestBed = nil
+local nearestDist = math.huge
+local playerTeam = player:GetAttribute("Team")
+local reachedBed = false
+
+-- Wait for the player's character to be fully loaded
+if not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then
+    player.CharacterAdded:Wait()  -- Wait for the character to be added
+end
+
+-- Now the character and HumanoidRootPart are guaranteed to exist
+local humanoidRootPart = player.Character:WaitForChild("HumanoidRootPart")
+
+local function findNearestBed()
+    for _, bed in ipairs(CollectionService:GetTagged("bed")) do
+        if bed:GetAttribute("PlacedByUserId") == 0 then
+            local bedTeam = bed:GetAttribute("id"):sub(1, 1)
+            if bedTeam ~= playerTeam then
+                local dist = (humanoidRootPart.Position - bed.Position).Magnitude
+                if dist < nearestDist then
+                    nearestDist = dist
+                    nearestBed = bed
+                end
+            end
+        end
+    end
+end
+
+local function moveToBed()
+    if nearestBed then
+        local path = PathfindingService:CreatePath({
+            AgentRadius = 2,
+            AgentHeight = 5,
+            AgentCanJump = true,
+            AgentJumpHeight = 10,
+            AgentMaxSlope = 45
+        })
+        
+        path:ComputeAsync(humanoidRootPart.Position, nearestBed.Position)
+        path:MoveTo(player.Character.Humanoid)
+
+        path.StatusChanged:Connect(function(status)
+            print("Path status: ", status)  -- Log the path status
+            if status == Enum.PathStatus.Complete then
+                breakBed(nearestBed)
+            end
+        end)
+    end
+end
+
+local function breakBed(bed)
+    if bed and bed.Parent then
+        local bedBlock = bed:FindFirstChild("BedBlock")
+        if bedBlock then
+            bedBlock:Destroy()
+            local sound = Instance.new("Sound")
+            sound.SoundId = "rbxassetid://123456789"
+            sound.Parent = bed
+            sound:Play()
+
+            eliminateEnemyPlayers()
+        end
+    end
+end
+
+local function eliminateEnemyPlayers()
+    local enemyTeam = nearestBed:GetAttribute("id"):sub(1, 1)
+    for _, enemyPlayer in pairs(game.Players:GetPlayers()) do
+        if enemyPlayer:GetAttribute("Team") == enemyTeam then
+            local enemyCharacter = enemyPlayer.Character
+            if enemyCharacter then
+                local humanoid = enemyCharacter:FindFirstChildOfClass("Humanoid")
+                if humanoid then
+                    humanoid.Health = 0
+                end
+            end
+        end
+    end
+end
+
+findNearestBed()
+if nearestBed then
+    moveToBed()
+else
+    print("No enemy bed found.")
+end
